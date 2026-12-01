@@ -27,11 +27,26 @@ Project File Date:  11/30/2026
 <h2>Output:</h2>
 *** Using Compiler 'V5.06 (build 20)', folder: 'D:\MDK543a\ARM\ARMCC\Bin'
 Build target 'W0rk2'
-compiling usbd_cdc_if.c...
+compiling main.c...
+../Core/Src/main.c(94): warning:  #1295-D: Deprecated declaration to_Zero - give arg types
+    void to_Zero();
+../Core/Src/main.c(96): warning:  #1295-D: Deprecated declaration swing - give arg types
+    void swing();
+../Core/Src/main.c(145): warning:  #167-D: argument of type "char *" is incompatible with parameter of type "uint8_t *"
+    HAL_UARTEx_ReceiveToIdle_DMA(&huart1, raw_date, sizeof(raw_date));
+../Core/Src/main.c(481): warning:  #167-D: argument of type "char *" is incompatible with parameter of type "const uint8_t *"
+          HAL_UART_Transmit(&huart1,Aim, sizeof(Aim),100);
+../Core/Src/main.c(482): warning:  #167-D: argument of type "char *" is incompatible with parameter of type "uint8_t *"
+          HAL_UARTEx_ReceiveToIdle_DMA(&huart1, raw_date, sizeof(raw_date));
+../Core/Src/main.c(440): warning:  #177-D: variable "qnt" was declared but never referenced
+        uint8_t qnt=0;
+../Core/Src/main.c(441): warning:  #177-D: variable "d" was declared but never referenced
+        uint8_t d=0;
+../Core/Src/main.c: 7 warnings, 0 errors
 linking...
-Program Size: Code=18032 RO-data=568 RW-data=400 ZI-data=6456  
+Program Size: Code=18496 RO-data=568 RW-data=404 ZI-data=6628  
 FromELF: creating hex file...
-"W0rk2\W0rk2.axf" - 0 Error(s), 0 Warning(s).
+"W0rk2\W0rk2.axf" - 0 Error(s), 7 Warning(s).
 
 <h2>Software Packages used:</h2>
 

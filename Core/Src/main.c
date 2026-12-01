@@ -49,6 +49,13 @@ UART_HandleTypeDef huart1;
 DMA_HandleTypeDef hdma_usart1_rx;
 
 /* USER CODE BEGIN PV */
+char raw_date[66]={0};
+char A[33]={0};
+char B[33]={0};
+char Aim[33]={0};
+volatile uint8_t a=0;
+volatile uint8_t b=0;
+volatile uint8_t line=1;
 volatile uint8_t angle=0;
 volatile uint16_t CCR1=1000;
 uint8_t rx_buf[3]; 
@@ -134,7 +141,8 @@ int main(void)
   /* USER CODE BEGIN 2 */
   HAL_TIM_PWM_Start(&htim2,TIM_CHANNEL_1);
   /*to_Zero();*/
-  HAL_UART_Receive_DMA(&huart1, rx_buf, sizeof(rx_buf));
+  /*HAL_UART_Receive_DMA(&huart1, rx_buf, sizeof(rx_buf));*/
+  HAL_UARTEx_ReceiveToIdle_DMA(&huart1, raw_date, sizeof(raw_date));
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -395,6 +403,90 @@ void swing(void)
   trans_angle(angle);
   __HAL_TIM_SetCompare(&htim2, TIM_CHANNEL_1, CCR1);
 }
+void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
+{
+  if(raw_date[0]!=0)
+      {
+        for(int i=0;i<66;i++)
+        {
+          if(raw_date[i]!=0 && line==1)
+          {
+            if(raw_date[i]!='\n')
+            {
+              A[a]=raw_date[i];
+              a++;
+            }
+            else
+            {
+              line=2;
+              i++;
+            }
+          }
+          if(raw_date[i]!=0 && line==2)
+          {
+            B[b]=raw_date[i];
+            b++;
+          }
+          if(raw_date[i]==0)
+          {
+            line=1;
+            break;
+          }
+        }
+      }
+      uint8_t i=0;
+      uint8_t j=0;
+      uint8_t cnt=0;
+      uint8_t qnt=0;
+      uint8_t d=0;
+      uint8_t max=0;
+      uint8_t max_cnt=0;
+      for(i = 0; i < 32 && A[i] != 0; i++)
+      {
+        for(j = 0; j < 32 && B[j] != 0; j++)
+         {
+        cnt = 0;
+          while((i + cnt) < 32 && A[i + cnt] != 0 && (j + cnt) < 32 && B[j + cnt] != 0 && A[i + cnt] == B[j + cnt])
+          {
+            cnt++;
+          }
+           if(cnt > max_cnt)
+          {
+            max_cnt = cnt;
+            max = i;
+          }
+        }
+      }
+
+        
+        if(max_cnt!=0)
+        {
+          uint8_t sum=max+max_cnt;
+          for(int l=0;l<32;l++)
+          {
+            if(max<sum)
+            {
+            Aim[l]=A[max];
+            max++;
+            }
+          }
+        }
+        if(max_cnt==0)
+        {
+          Aim[0]='N';
+          Aim[1]='O';
+          Aim[2]='N';
+          Aim[3]='E';
+        }
+        HAL_UART_Transmit(&huart1,Aim, sizeof(Aim),100);
+        HAL_UARTEx_ReceiveToIdle_DMA(&huart1, raw_date, sizeof(raw_date));
+        a=0;
+        b=0;
+        memset(A,0,sizeof(A));
+        memset(B,0,sizeof(B));
+        memset(raw_date,0,sizeof(raw_date));
+        memset(Aim,0,sizeof(Aim));
+}
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == USART1)
@@ -407,12 +499,13 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
         CRC08_Append(tx_buf, 3); 
         rk=1;
       }
+      }
       if (__HAL_UART_GET_FLAG(huart, UART_FLAG_ORE) != RESET) {
           __HAL_UART_CLEAR_OREFLAG(huart);
       }
        HAL_UART_Receive_DMA(&huart1, rx_buf, sizeof(rx_buf));
     }
-}
+
 uint8_t CRC08_Calculate(uint8_t *Data, uint32_t Lenth)
 {
 	uint8_t CheckCode = CRC08_INIT;
