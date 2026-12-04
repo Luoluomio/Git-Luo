@@ -1,11 +1,7 @@
 #
-*.h
-*.ioc
 *.s
 *icf
 *.txt
-*.c
-!main.c
 *.LENOVO
 *.lst
 *.a
