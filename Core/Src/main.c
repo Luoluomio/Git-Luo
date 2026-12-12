@@ -18,12 +18,11 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
-#include "usbd_cdc_if.h"
-#include "usb_device.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <string.h>
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -34,6 +33,9 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define CRC08_INIT (0xff)
+#define LM75A_r 0x91
+#define LM75A_w 0x90
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -42,6 +44,12 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+CAN_HandleTypeDef hcan;
+
+I2C_HandleTypeDef hi2c1;
+
+SPI_HandleTypeDef hspi1;
+
 TIM_HandleTypeDef htim1;
 TIM_HandleTypeDef htim2;
 
@@ -50,18 +58,17 @@ DMA_HandleTypeDef hdma_usart1_rx;
 
 /* USER CODE BEGIN PV */
 char raw_date[66]={0};
-char A[33]={0};
-char B[33]={0};
-char Aim[33]={0};
-volatile uint8_t a=0;
-volatile uint8_t b=0;
-volatile uint8_t line=1;
-volatile uint8_t angle=0;
-volatile uint16_t CCR1=1000;
-uint8_t rx_buf[3]; 
-uint8_t tx_buf[3]; 
-volatile int8_t rk=0;
-volatile int8_t tk=0;
+uint8_t rx_buf[100]={0}; 
+uint8_t tx_buf[100]={0}; 
+uint8_t num_tem[2]={0};
+uint8_t code[1]={0x00};
+float true_tem=0.0;
+uint8_t len=0;
+uint8_t Flag=0;
+uint8_t LM75A_Tem=0x00;
+int16_t n5_tem=0;
+volatile uint8_t check=0;
+uint32_t address=0x123456;
 const uint8_t CRC08_Table[256] =
 {
     0x00, 0x5e, 0xbc, 0xe2, 0x61, 0x3f, 0xdd, 0x83, 0xc2, 0x9c, 0x7e, 0x20, 0xa3, 0xfd, 0x1f, 0x41,
@@ -90,13 +97,25 @@ static void MX_DMA_Init(void);
 static void MX_TIM1_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_USART1_UART_Init(void);
+static void MX_CAN_Init(void);
+static void MX_I2C1_Init(void);
+static void MX_SPI1_Init(void);
 /* USER CODE BEGIN PFP */
-  void to_Zero();
-  void trans_angle(uint8_t angle);
-  void swing();
   uint8_t CRC08_Calculate(uint8_t *Data, uint32_t Lenth);
   uint32_t CRC08_Verify(uint8_t *Data, uint32_t Lenth);
   uint32_t CRC08_Append(uint8_t *Data, uint32_t Lenth);
+  void LM75A_Trans();
+  void W25Q64_Test();
+  void W25Q64_trans_num(uint32_t address);
+  void W25Q64_clean_num(uint32_t address);
+  void W25Q64_read_num(uint32_t address);
+  void W25Q64_trans_len(uint32_t address);
+  void W25Q64_read_len(uint32_t address);
+  void W25Q64_CS_begin();
+  void W25Q64_CS_end();
+  void W25Q64_enable();
+	void CAN_Send_led(uint8_t cmd);
+  void CAN_Send_tem();
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -137,34 +156,75 @@ int main(void)
   MX_TIM1_Init();
   MX_TIM2_Init();
   MX_USART1_UART_Init();
-  MX_USB_DEVICE_Init();
+  MX_CAN_Init();
+  MX_I2C1_Init();
+  MX_SPI1_Init();
   /* USER CODE BEGIN 2 */
   HAL_TIM_PWM_Start(&htim2,TIM_CHANNEL_1);
-  /*to_Zero();*/
-  /*HAL_UART_Receive_DMA(&huart1, rx_buf, sizeof(rx_buf));*/
-  HAL_UARTEx_ReceiveToIdle_DMA(&huart1, raw_date, sizeof(raw_date));
+  /*W25Q64_Test();*/
+  HAL_UARTEx_ReceiveToIdle_DMA(&huart1,tx_buf,sizeof(tx_buf));
+
+  CAN_FilterTypeDef filter;
+  filter.FilterBank = 0;
+  filter.FilterMode = CAN_FILTERMODE_IDMASK;
+  filter.FilterScale = CAN_FILTERSCALE_32BIT;
+  filter.FilterIdHigh = 0x0000;
+  filter.FilterIdLow = 0x0000;
+  filter.FilterMaskIdHigh = 0x0000;
+  filter.FilterMaskIdLow = 0x0000;
+  filter.FilterFIFOAssignment = CAN_RX_FIFO0;
+  filter.FilterActivation = ENABLE;
+  HAL_CAN_ConfigFilter(&hcan, &filter);
+
+  HAL_CAN_Start(&hcan);
+  
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-   if(rk==1)
+    if(Flag==1)
     {
-      swing();
-      HAL_UART_Transmit(&huart1, tx_buf, sizeof(tx_buf),100);
-      rk=0;
+      Flag=0;
+      W25Q64_clean_num(address);
+      W25Q64_trans_num(address);
+      W25Q64_trans_len(address);
     }
-   if(rk==2)
-   {
-    swing();
-    CDC_Transmit_FS(tx_buf, sizeof(tx_buf));
-    rk=0;
-   }
+    else if(Flag==2)
+    {
+      Flag=0;
+      W25Q64_read_len(address);
+      W25Q64_read_num(address);
+    }
+  if(HAL_GPIO_ReadPin(GPIOB,GPIO_PIN_15)==GPIO_PIN_RESET)
+    {
+      HAL_Delay(20);
+      if(HAL_GPIO_ReadPin(GPIOB,GPIO_PIN_15)==GPIO_PIN_RESET)
+      {
+        if(check==0)
+        {
+          check=1;
+        }
+        else if(check==1)
+        {
+          check=2;
+        }
+        else if(check==2)
+        {
+          check=0;
+        }
+        CAN_Send_led(check);
+        while(HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_15) == GPIO_PIN_RESET);
+      }
+    }
+    LM75A_Trans();
+    
   }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+     
   
   /* USER CODE END 3 */
 }
@@ -177,7 +237,6 @@ void SystemClock_Config(void)
 {
   RCC_OscInitTypeDef RCC_OscInitStruct = {0};
   RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
-  RCC_PeriphCLKInitTypeDef PeriphClkInit = {0};
 
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
@@ -207,12 +266,115 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
-  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_USB;
-  PeriphClkInit.UsbClockSelection = RCC_USBCLKSOURCE_PLL_DIV1_5;
-  if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInit) != HAL_OK)
+}
+
+/**
+  * @brief CAN Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_CAN_Init(void)
+{
+
+  /* USER CODE BEGIN CAN_Init 0 */
+
+  /* USER CODE END CAN_Init 0 */
+
+  /* USER CODE BEGIN CAN_Init 1 */
+
+  /* USER CODE END CAN_Init 1 */
+  hcan.Instance = CAN1;
+  hcan.Init.Prescaler = 8;
+  hcan.Init.Mode = CAN_MODE_NORMAL;
+  hcan.Init.SyncJumpWidth = CAN_SJW_1TQ;
+  hcan.Init.TimeSeg1 = CAN_BS1_6TQ;
+  hcan.Init.TimeSeg2 = CAN_BS2_2TQ;
+  hcan.Init.TimeTriggeredMode = DISABLE;
+  hcan.Init.AutoBusOff = DISABLE;
+  hcan.Init.AutoWakeUp = DISABLE;
+  hcan.Init.AutoRetransmission = DISABLE;
+  hcan.Init.ReceiveFifoLocked = DISABLE;
+  hcan.Init.TransmitFifoPriority = DISABLE;
+  if (HAL_CAN_Init(&hcan) != HAL_OK)
   {
     Error_Handler();
   }
+  /* USER CODE BEGIN CAN_Init 2 */
+
+  /* USER CODE END CAN_Init 2 */
+
+}
+
+/**
+  * @brief I2C1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_I2C1_Init(void)
+{
+
+  /* USER CODE BEGIN I2C1_Init 0 */
+
+  /* USER CODE END I2C1_Init 0 */
+
+  /* USER CODE BEGIN I2C1_Init 1 */
+
+  /* USER CODE END I2C1_Init 1 */
+  hi2c1.Instance = I2C1;
+  hi2c1.Init.ClockSpeed = 400000;
+  hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
+  hi2c1.Init.OwnAddress1 = 0;
+  hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c1.Init.OwnAddress2 = 0;
+  hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN I2C1_Init 2 */
+
+  /* USER CODE END I2C1_Init 2 */
+
+}
+
+/**
+  * @brief SPI1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_SPI1_Init(void)
+{
+
+  /* USER CODE BEGIN SPI1_Init 0 */
+
+  /* USER CODE END SPI1_Init 0 */
+
+  /* USER CODE BEGIN SPI1_Init 1 */
+
+  /* USER CODE END SPI1_Init 1 */
+  /* SPI1 parameter configuration*/
+  hspi1.Instance = SPI1;
+  hspi1.Init.Mode = SPI_MODE_MASTER;
+  hspi1.Init.Direction = SPI_DIRECTION_2LINES;
+  hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
+  hspi1.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi1.Init.NSS = SPI_NSS_SOFT;
+  hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_128;
+  hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
+  hspi1.Init.TIMode = SPI_TIMODE_DISABLE;
+  hspi1.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
+  hspi1.Init.CRCPolynomial = 10;
+  if (HAL_SPI_Init(&hspi1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN SPI1_Init 2 */
+
+  /* USER CODE END SPI1_Init 2 */
+
 }
 
 /**
@@ -376,6 +538,7 @@ static void MX_DMA_Init(void)
   */
 static void MX_GPIO_Init(void)
 {
+  GPIO_InitTypeDef GPIO_InitStruct = {0};
   /* USER CODE BEGIN MX_GPIO_Init_1 */
 
   /* USER CODE END MX_GPIO_Init_1 */
@@ -383,6 +546,23 @@ static void MX_GPIO_Init(void)
   /* GPIO Ports Clock Enable */
   __HAL_RCC_GPIOD_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin : PA4 */
+  GPIO_InitStruct.Pin = GPIO_PIN_4;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : PB15 */
+  GPIO_InitStruct.Pin = GPIO_PIN_15;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
@@ -390,121 +570,196 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-void to_Zero(void)
+
+void LM75A_Trans()
 {
-  __HAL_TIM_SetCompare(&htim2, TIM_CHANNEL_1, CCR1);
+HAL_I2C_Master_Transmit(&hi2c1,LM75A_w,&LM75A_Tem,1,HAL_MAX_DELAY);
+HAL_I2C_Master_Receive(&hi2c1,LM75A_r,num_tem,sizeof(num_tem)/sizeof(num_tem[0]),HAL_MAX_DELAY);
+n5_tem=num_tem[0]<<8|num_tem[1];
+true_tem=(n5_tem>>5)*(0.125f);
+char transimit_tem[30];
+sprintf(transimit_tem,"%.3fdegC",true_tem);
+CAN_Send_tem();
+HAL_Delay(1000);
+HAL_UART_Transmit(&huart1,(uint8_t*)transimit_tem,strlen(transimit_tem),HAL_MAX_DELAY);
 }
-void trans_angle(uint8_t angle)
+
+
+
+void W25Q64_CS_begin()
 {
-  CCR1=500+((uint32_t)angle*2000)/180;
+  HAL_GPIO_WritePin(GPIOA,GPIO_PIN_4,GPIO_PIN_RESET);
 }
-void swing(void)
+void W25Q64_CS_end()
 {
-  trans_angle(angle);
-  __HAL_TIM_SetCompare(&htim2, TIM_CHANNEL_1, CCR1);
+  HAL_GPIO_WritePin(GPIOA,GPIO_PIN_4,GPIO_PIN_SET);
 }
+void W25Q64_enable()
+{
+  W25Q64_CS_begin();
+  uint8_t enable=0x06;
+  HAL_SPI_Transmit(&hspi1,&enable,1,HAL_MAX_DELAY);
+  W25Q64_CS_end();
+}
+
+
+
+void W25Q64_Test()
+{
+  W25Q64_CS_begin();
+  uint8_t test=0x9F;
+  HAL_SPI_Transmit(&hspi1,&test,1,HAL_MAX_DELAY);
+  HAL_SPI_Receive(&hspi1,tx_buf,3,HAL_MAX_DELAY);
+  W25Q64_CS_end();
+  HAL_UART_Transmit(&huart1,tx_buf,3,HAL_MAX_DELAY);
+}
+
+void W25Q64_clean_num(uint32_t address)
+{ 
+  uint8_t cmd[4];
+  cmd[0]=0x20;
+  cmd[1]=(address>>16)&0xFF;
+  cmd[2]=(address>>8)&0xFF;
+  cmd[3]=address&0xFF;
+  W25Q64_enable();
+  W25Q64_CS_begin();
+  HAL_SPI_Transmit(&hspi1,cmd,4,HAL_MAX_DELAY);
+  W25Q64_CS_end();
+  HAL_Delay(400);
+}
+
+void W25Q64_trans_num(uint32_t address)
+{
+  uint8_t cmd[4];
+  cmd[0]=0x02;
+  cmd[1]=((address+2)>>16)&0xFF;
+  cmd[2]=((address+2)>>8)&0xFF;
+  cmd[3]=(address+2)&0xFF;
+  W25Q64_enable();
+  W25Q64_CS_begin();
+  HAL_SPI_Transmit(&hspi1,cmd,4,HAL_MAX_DELAY);
+  HAL_SPI_Transmit(&hspi1,tx_buf,len,HAL_MAX_DELAY);
+  W25Q64_CS_end();
+  HAL_Delay(100);
+  memset(tx_buf,0,sizeof(tx_buf));
+}
+
+void W25Q64_trans_len(uint32_t address)
+{
+  uint8_t cmd[4];
+  cmd[0]=0x02;
+  cmd[1]=(address>>16)&0xFF;
+  cmd[2]=(address>>8)&0xFF;
+  cmd[3]=address&0xFF;
+  uint8_t num_len[1]={len};
+  W25Q64_enable();
+  W25Q64_CS_begin();
+  HAL_SPI_Transmit(&hspi1,cmd,4,HAL_MAX_DELAY);
+  HAL_SPI_Transmit(&hspi1,num_len,1,HAL_MAX_DELAY);
+  W25Q64_CS_end();
+  HAL_Delay(10);
+}
+
+void W25Q64_read_len(uint32_t address)
+{
+  uint8_t cmd[4];
+  cmd[0]=0x03;
+  cmd[1]=(address>>16)&0xFF;
+  cmd[2]=(address>>8)&0xFF;
+  cmd[3]=address&0xFF;
+  W25Q64_CS_begin();
+  HAL_SPI_Transmit(&hspi1,cmd,4,HAL_MAX_DELAY);
+  HAL_SPI_Receive(&hspi1,&len,1,HAL_MAX_DELAY);
+  W25Q64_CS_end();
+}
+
+void W25Q64_read_num(uint32_t address)
+{
+  uint8_t cmd[4];
+  cmd[0]=0x03;
+  cmd[1]=((address+2)>>16)&0xFF;
+  cmd[2]=((address+2)>>8)&0xFF;
+  cmd[3]=(address+2)&0xFF;
+  W25Q64_CS_begin();
+  HAL_SPI_Transmit(&hspi1,cmd,4,HAL_MAX_DELAY);
+  HAL_SPI_Receive(&hspi1,rx_buf,len,HAL_MAX_DELAY);
+  W25Q64_CS_end();  
+  HAL_UART_Transmit(&huart1,rx_buf,len,HAL_MAX_DELAY);
+}
+
+/*void W25Q64_check()
+{
+  uint8_t cmd[4];
+  cmd[0]=0x02;
+  cmd[1]=(address>>16)&0xFF;
+  cmd[2]=(address>>8)&0xFF;
+  cmd[3]=address&0xFF;
+  W25Q64_enable();
+  W25Q64_CS_begin();
+  HAL_SPI_Transmit(&hspi1,cmd,4,HAL_MAX_DELAY);
+  HAL_SPI_Transmit(&hspi1,code,,HAL_MAX_DELAY);
+  W25Q64_CS_end();
+  HAL_Delay(10);
+}*/
+
+
+
+void CAN_Send_tem()
+{
+  CAN_TxHeaderTypeDef TxHeader;
+
+  TxHeader.StdId = 0x123;              
+  TxHeader.ExtId = 0x00000000;        
+  TxHeader.IDE   = CAN_ID_STD;          
+  TxHeader.RTR   = CAN_RTR_DATA;        
+  TxHeader.DLC   = 4;  
+  TxHeader.TransmitGlobalTime = DISABLE;
+
+  uint8_t txdate[4];
+  uint32_t txbox=0;
+  memcpy(txdate,&true_tem,sizeof(true_tem));
+  HAL_CAN_AddTxMessage(&hcan,&TxHeader,txdate,&txbox);
+}
+
+void CAN_Send_led(uint8_t cmd)
+{
+  CAN_TxHeaderTypeDef TxHeader;
+
+  TxHeader.StdId = 0x123;              
+  TxHeader.ExtId = 0x00000000;        
+  TxHeader.IDE   = CAN_ID_STD;          
+  TxHeader.RTR   = CAN_RTR_DATA;        
+  TxHeader.DLC   = 1; 
+  TxHeader.TransmitGlobalTime = DISABLE;
+
+  uint8_t txdate[8]={0};
+  uint32_t txbox;
+
+  txdate[0] = cmd;
+  HAL_CAN_AddTxMessage(&hcan, &TxHeader, txdate, &txbox);
+}
+
+
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 {
-  if(raw_date[0]!=0)
-      {
-        for(int i=0;i<66;i++)
-        {
-          if(raw_date[i]!=0 && line==1)
-          {
-            if(raw_date[i]!='\n')
-            {
-              A[a]=raw_date[i];
-              a++;
-            }
-            else
-            {
-              line=2;
-              i++;
-            }
-          }
-          if(raw_date[i]!=0 && line==2)
-          {
-            B[b]=raw_date[i];
-            b++;
-          }
-          if(raw_date[i]==0)
-          {
-            line=1;
-            break;
-          }
-        }
-      }
-      uint8_t i=0;
-      uint8_t j=0;
-      uint8_t cnt=0;
-      uint8_t qnt=0;
-      uint8_t d=0;
-      uint8_t max=0;
-      uint8_t max_cnt=0;
-      for(i = 0; i < 32 && A[i] != 0; i++)
-      {
-        for(j = 0; j < 32 && B[j] != 0; j++)
-         {
-        cnt = 0;
-          while((i + cnt) < 32 && A[i + cnt] != 0 && (j + cnt) < 32 && B[j + cnt] != 0 && A[i + cnt] == B[j + cnt])
-          {
-            cnt++;
-          }
-           if(cnt > max_cnt)
-          {
-            max_cnt = cnt;
-            max = i;
-          }
-        }
-      }
-
-        
-        if(max_cnt!=0)
-        {
-          uint8_t sum=max+max_cnt;
-          for(int l=0;l<32;l++)
-          {
-            if(max<sum)
-            {
-            Aim[l]=A[max];
-            max++;
-            }
-          }
-        }
-        if(max_cnt==0)
-        {
-          Aim[0]='N';
-          Aim[1]='O';
-          Aim[2]='N';
-          Aim[3]='E';
-        }
-        HAL_UART_Transmit(&huart1,Aim, sizeof(Aim),100);
-        HAL_UARTEx_ReceiveToIdle_DMA(&huart1, raw_date, sizeof(raw_date));
-        a=0;
-        b=0;
-        memset(A,0,sizeof(A));
-        memset(B,0,sizeof(B));
-        memset(raw_date,0,sizeof(raw_date));
-        memset(Aim,0,sizeof(Aim));
+  if (huart->Instance == USART1)
+  {
+    if(tx_buf[0]==0xFF && Size==1)
+    {
+      Flag=2;
+    }
+    else
+    {
+      len=Size;
+      Flag=1;
+    }
+    HAL_UARTEx_ReceiveToIdle_DMA(&huart1,tx_buf, sizeof(tx_buf));
+  }
 }
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
-    if (huart->Instance == USART1)
-    {
-      if(rx_buf[0]==0xA5 && CRC08_Verify(rx_buf, 3) == 1)
-      {
-        angle=rx_buf[1];
-        tx_buf[0]=0xA5;
-        tx_buf[1]=rx_buf[1];
-        CRC08_Append(tx_buf, 3); 
-        rk=1;
-      }
-      }
-      if (__HAL_UART_GET_FLAG(huart, UART_FLAG_ORE) != RESET) {
-          __HAL_UART_CLEAR_OREFLAG(huart);
-      }
-       HAL_UART_Receive_DMA(&huart1, rx_buf, sizeof(rx_buf));
-    }
+
+}
 
 uint8_t CRC08_Calculate(uint8_t *Data, uint32_t Lenth)
 {

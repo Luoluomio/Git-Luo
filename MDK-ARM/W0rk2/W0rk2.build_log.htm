@@ -22,31 +22,29 @@ Dialog DLL:      TCM.DLL V1.56.6.0
  
 <h2>Project:</h2>
 D:\RM engine\Work\W0rk2\MDK-ARM\W0rk2.uvprojx
-Project File Date:  11/30/2026
+Project File Date:  12/11/2026
 
 <h2>Output:</h2>
 *** Using Compiler 'V5.06 (build 20)', folder: 'D:\MDK543a\ARM\ARMCC\Bin'
 Build target 'W0rk2'
 compiling main.c...
-../Core/Src/main.c(94): warning:  #1295-D: Deprecated declaration to_Zero - give arg types
-    void to_Zero();
-../Core/Src/main.c(96): warning:  #1295-D: Deprecated declaration swing - give arg types
-    void swing();
-../Core/Src/main.c(145): warning:  #167-D: argument of type "char *" is incompatible with parameter of type "uint8_t *"
-    HAL_UARTEx_ReceiveToIdle_DMA(&huart1, raw_date, sizeof(raw_date));
-../Core/Src/main.c(481): warning:  #167-D: argument of type "char *" is incompatible with parameter of type "const uint8_t *"
-          HAL_UART_Transmit(&huart1,Aim, sizeof(Aim),100);
-../Core/Src/main.c(482): warning:  #167-D: argument of type "char *" is incompatible with parameter of type "uint8_t *"
-          HAL_UARTEx_ReceiveToIdle_DMA(&huart1, raw_date, sizeof(raw_date));
-../Core/Src/main.c(440): warning:  #177-D: variable "qnt" was declared but never referenced
-        uint8_t qnt=0;
-../Core/Src/main.c(441): warning:  #177-D: variable "d" was declared but never referenced
-        uint8_t d=0;
-../Core/Src/main.c: 7 warnings, 0 errors
+../Core/Src/main.c(107): warning:  #1295-D: Deprecated declaration LM75A_Trans - give arg types
+    void LM75A_Trans();
+../Core/Src/main.c(108): warning:  #1295-D: Deprecated declaration W25Q64_Test - give arg types
+    void W25Q64_Test();
+../Core/Src/main.c(114): warning:  #1295-D: Deprecated declaration W25Q64_CS_begin - give arg types
+    void W25Q64_CS_begin();
+../Core/Src/main.c(115): warning:  #1295-D: Deprecated declaration W25Q64_CS_end - give arg types
+    void W25Q64_CS_end();
+../Core/Src/main.c(116): warning:  #1295-D: Deprecated declaration W25Q64_enable - give arg types
+    void W25Q64_enable();
+../Core/Src/main.c(118): warning:  #1295-D: Deprecated declaration CAN_Send_tem - give arg types
+    void CAN_Send_tem();
+../Core/Src/main.c: 6 warnings, 0 errors
 linking...
-Program Size: Code=18496 RO-data=568 RW-data=404 ZI-data=6628  
+Program Size: Code=19720 RO-data=488 RW-data=32 ZI-data=2328  
 FromELF: creating hex file...
-"W0rk2\W0rk2.axf" - 0 Error(s), 7 Warning(s).
+"W0rk2\W0rk2.axf" - 0 Error(s), 6 Warning(s).
 
 <h2>Software Packages used:</h2>
 
